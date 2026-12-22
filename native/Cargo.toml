@@ -1,0 +1,22 @@
+[package]
+name = "sodam_mobile"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+libresoda = { path = "../.work/libresoda", default-features = false }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+strip = "debuginfo"
+codegen-units = 8
+
+[profile.dev]
+debug = 0
