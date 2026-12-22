@@ -5,6 +5,7 @@ plugins {
 
 android {
     namespace 'dev.sodam.android'
+    ndkVersion '28.0.13004108'
     compileSdk 36
 
     defaultConfig {
@@ -13,8 +14,13 @@ android {
         targetSdk 36
         versionCode 1
         versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
 
+    packaging {
+        // The native build already strips its output with the matching NDK.
+        jniLibs.keepDebugSymbols += ['**/libsodam.so']
+    }
     buildFeatures {
         compose true
     }

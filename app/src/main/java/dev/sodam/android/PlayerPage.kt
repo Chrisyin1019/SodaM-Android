@@ -1,5 +1,10 @@
 package dev.sodam.android
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -66,10 +71,14 @@ fun PlayerPage(model: MusicModel) {
             }
         }
     }
-    if (queue) ModalBottomSheet(onDismissRequest = { queue = false }, containerColor = colors.background) {
+    if (queue) ModalBottomSheet(
+        onDismissRequest = { queue = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.background
+    ) {
         Text("播放佇列", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, bottom = 16.dp))
         val list = rememberLazyListState(initialFirstVisibleItemIndex = state.index.coerceAtLeast(0))
-        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight(.7f), state = list) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp).navigationBarsPadding(), state = list) {
             itemsIndexed(state.queue) { i, song ->
                 TrackRow(song, i == state.index, true) {
                     queue = false
@@ -94,6 +103,8 @@ private fun CoverPanel(model: MusicModel, track: Track, detail: Details?, modifi
             val lines = detail?.lines.orEmpty()
             val index by remember(lines) { derivedStateOf { lines.activeLine(model.progress) } }
             val line = lines.getOrNull(index)?.text ?: when {
+                model.playing.error != null -> ""
+                model.playing.loading && detail == null -> "正在準備音訊…"
                 detail == null -> ""
                 lines.isEmpty() -> "暫無歌詞"
                 else -> lines.first().text
@@ -109,7 +120,10 @@ private fun CoverPanel(model: MusicModel, track: Track, detail: Details?, modifi
 
 @Composable
 private fun LyricView(model: MusicModel, track: Track, detail: Details?, modifier: Modifier) {
-    val lines = detail?.lines.orEmpty()
+    val lines = remember(detail, model.playing.durationMs) {
+        if (detail?.preview == true) detail.lines.takeWhile { it.ms < model.playing.durationMs }
+        else detail?.lines.orEmpty()
+    }
     if (lines.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Text(when {
@@ -171,8 +185,7 @@ private fun ControlPanel(model: MusicModel, track: Track, detail: Details?, lyri
             Text(track.artist, color = colors.onSurfaceVariant, fontSize = 16.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (detail?.preview == true) {
-                Text("試聽", fontSize = 13.sp, color = colors.onPrimaryContainer,
-                    modifier = Modifier.background(colors.primaryContainer, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp))
+                PreviewInfo(track, state.durationMs)
             }
         }
         if (state.error != null) {
@@ -200,8 +213,7 @@ private fun ControlPanel(model: MusicModel, track: Track, detail: Details?, lyri
                 else model.seek(0)
             }
             PlayButton(state, true, model::toggle)
-            Action(Sign.Forward, "下一首", state.index < state.queue.lastIndex || state.repeat == Player.REPEAT_MODE_ALL,
-                size = 28.dp) { model.jump((state.index + 1) % state.queue.size.coerceAtLeast(1)) }
+            Action(Sign.Forward, "下一首", state.hasNext, size = 28.dp, onClick = model::next)
             Action(if (lyrics) Sign.Record else Sign.Words, if (lyrics) "顯示封面" else "顯示歌詞",
                 !track.local || lyrics, if (lyrics) colors.primary else colors.onSurfaceVariant, onClick = toggleLyrics)
         }
@@ -226,4 +238,38 @@ private fun Timeline(model: MusicModel, id: String, duration: Long) {
         Text(clockText(drag?.let { (it * duration).toLong() } ?: model.progress), fontSize = 13.sp, color = colors.onSurfaceVariant)
         Text(if (duration > 0) clockText(duration) else "–:––", fontSize = 13.sp, color = colors.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun PreviewInfo(track: Track, durationMs: Long) {
+    val context = LocalContext.current
+    var open by remember(track.id) { mutableStateOf(false) }
+    Box(Modifier.heightIn(min = 42.dp).clip(CircleShape)
+        .clickable(onClickLabel = "查看試聽限制") { open = true }, contentAlignment = Alignment.Center) {
+        Row(Modifier.background(colors.primaryContainer, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("試聽", fontSize = 13.sp, color = colors.onPrimaryContainer)
+            Spacer(Modifier.width(4.dp))
+            Glyph(Sign.Info, colors.onPrimaryContainer, 15.dp)
+        }
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("這首歌只提供試聽") },
+        text = {
+            Text("訪客可聽 " + clockText(durationMs) + "。你可以選擇其他版本，或到汽水音樂登入並確認完整播放權限。")
+        },
+        confirmButton = {
+            TextButton({
+                val link = ("https://www.qishui.com/share/track?track_id=" + track.id).toUri()
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, link))
+                    open = false
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "找不到可開啟連結的應用程式", Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("前往汽水音樂") }
+        },
+        dismissButton = { TextButton({ open = false }) { Text("留在這裡") } }
+    )
 }

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import android.os.Process
+import androidx.core.net.toUri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -25,10 +26,10 @@ import java.io.IOException
 fun Track.asMediaItem(localUri: Uri? = null): MediaItem {
     val info = MediaMetadata.Builder().setTitle(title).setArtist(artist)
         .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-    if (cover.startsWith("https://")) info.setArtworkUri(Uri.parse(cover))
+    if (cover.startsWith("https://")) info.setArtworkUri(cover.toUri())
     if (seconds > 0) info.setDurationMs(seconds * 1000)
     return MediaItem.Builder().setMediaId(id).setMediaMetadata(info.build())
-        .setUri(localUri ?: Uri.parse("sodam://track/" + id)).build()
+        .setUri(localUri ?: ("sodam://track/" + id).toUri()).build()
 }
 
 fun MediaItem.asTrack() = with(mediaMetadata) {
@@ -48,7 +49,7 @@ class PlaybackService : MediaSessionService() {
             when {
                 uri.scheme == "content" -> request
                 uri.scheme == "sodam" && uri.host == "track" && Share.isId(uri.lastPathSegment.orEmpty()) ->
-                    request.withUri(Uri.parse(Catalog.resolve(uri.lastPathSegment!!)))
+                    request.withUri(Catalog.resolve(uri.lastPathSegment!!).toUri())
                 else -> throw IOException("不支援這個音源。")
             }
         }

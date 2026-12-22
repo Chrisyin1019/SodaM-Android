@@ -53,8 +53,8 @@ fun SodaApp(model: MusicModel) {
         }
 
         Box(Modifier.fillMaxSize().background(colors.background)) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-                .widthIn(max = 720.dp).align(Alignment.TopCenter)) {
+            Column(Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)) {
                 val keyboard = WindowInsets.isImeVisible
                 if (!keyboard) {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp).height(70.dp),
@@ -159,7 +159,7 @@ private fun Library(model: MusicModel, modifier: Modifier) {
         when {
             model.searching -> item {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), trackColor = colors.surfaceVariant)
                     Text("正在搜尋…", Modifier.padding(top = 16.dp), color = colors.onSurfaceVariant)
                 }
             }
@@ -252,7 +252,7 @@ private fun MiniPlayer(model: MusicModel) {
                     maxLines = 1, fontSize = 13.sp, overflow = TextOverflow.Ellipsis)
             }
             PlayButton(state, false, model::toggle)
-            Action(Sign.Forward, "下一首", state.index < state.queue.lastIndex, white) { model.jump(state.index + 1) }
+            Action(Sign.Forward, "下一首", state.hasNext, white, onClick = model::next)
         }
         LinearProgressIndicator(progress = { (model.progress.toFloat()/state.durationMs.coerceAtLeast(1)).coerceIn(0f,1f) },
             modifier = Modifier.fillMaxWidth().height(3.dp), color = Color(0xff7de4d8),

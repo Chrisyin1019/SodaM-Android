@@ -47,7 +47,15 @@ build_abi() {
     test -x "$compiler" || { echo "Install Android NDK r28 or set ANDROID_NDK_HOME" >&2; exit 1; }
     export "CC_$key=$compiler" "AR_$key=$tools/llvm-ar" "CARGO_TARGET_${key^^}_LINKER=$compiler"
     if ! compgen -G "$(rustc --print target-libdir --target "$target")/libstd-*.rlib" >/dev/null; then
-        if [[ ${SODAM_BUILD_STD:-0} != 1 ]]; then
+        # Distro Rust on Ubuntu may only ship a host stdlib. Use its matching
+        # rust-src locally if installed, without changing rustup or any system tool.
+        local sysroot build_std
+        sysroot=$(rustc --print sysroot)
+        build_std=${SODAM_BUILD_STD:-auto}
+        if [[ $build_std == auto && $sysroot == /usr/lib/rust-* && -f $sysroot/lib/rustlib/src/rust/library/std/Cargo.toml ]]; then
+            build_std=1
+        fi
+        if [[ $build_std != 1 ]]; then
             echo "Install $target with rustup or use SODAM_BUILD_STD=1 with matching rust-src" >&2
             exit 1
         fi

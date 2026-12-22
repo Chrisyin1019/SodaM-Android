@@ -31,6 +31,7 @@ private val day = lightColorScheme(
     surfaceContainerLow = Color(0xfff9fcfb), surfaceContainerHigh = Color.White,
     primary = Color(0xff006c6d), onPrimary = Color.White,
     primaryContainer = Color(0xffb6ece2), onPrimaryContainer = Color(0xff004a4e),
+    secondaryContainer = Color(0xffcdece4), onSecondaryContainer = Color(0xff004a4e),
     outlineVariant = Color(0xffc9dcda), error = Color(0xffa72938)
 )
 private val night = darkColorScheme(
@@ -40,6 +41,7 @@ private val night = darkColorScheme(
     surfaceContainerLow = Color(0xff152a2e), surfaceContainerHigh = Color(0xff20383d),
     primary = Color(0xff8ce3d4), onPrimary = Color(0xff003e40),
     primaryContainer = Color(0xff225558), onPrimaryContainer = Color(0xffc4fff1),
+    secondaryContainer = Color(0xff225558), onSecondaryContainer = Color(0xffc4fff1),
     outlineVariant = Color(0xff38565a), error = Color(0xffffa6ac)
 )
 val colors: ColorScheme @Composable get() = MaterialTheme.colorScheme

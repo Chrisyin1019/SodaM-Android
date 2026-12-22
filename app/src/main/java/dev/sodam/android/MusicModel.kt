@@ -26,7 +26,9 @@ data class Playing(
     val track: Track? = null, val index: Int = 0, val queue: List<Track> = emptyList(),
     val active: Boolean = false, val loading: Boolean = false, val durationMs: Long = 0,
     val error: String? = null, val repeat: Int = Player.REPEAT_MODE_OFF
-)
+) {
+    val hasNext get() = queue.isNotEmpty() && (index < queue.lastIndex || repeat == Player.REPEAT_MODE_ALL)
+}
 
 class MusicModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("listening", 0)
@@ -54,6 +56,7 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var serviceError by mutableStateOf(false)
         private set
+    private var recordedId: String? = null
     private var searchJob: Job? = null
     private var controller: MediaController? = null
     private var connection: ListenableFuture<MediaController>? = null
@@ -113,7 +116,9 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
             error, player.repeatMode
         )
         tick()
-        if (player.isPlaying && track != null && !track.local && recent.firstOrNull()?.id != track.id) {
+        if (track?.id != recordedId) recordedId = null
+        if (player.isPlaying && track != null && !track.local && recordedId == null) {
+            recordedId = track.id
             recent = listOf(track) + recent.filterNot { it.id == track.id }.take(29)
             prefs.edit().putString("recent", JSONArray(recent.map { it.json() }).toString()).apply()
         }
@@ -211,6 +216,10 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
         player.seekToDefaultPosition(index)
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
+    }
+
+    fun next() {
+        if (playing.hasNext) jump((playing.index + 1) % playing.queue.size)
     }
 
     fun repeat() {

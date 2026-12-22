@@ -12,3 +12,5 @@ local.properties
 *.log
 *.hprof
 /native/target/
+
+/artifacts/

@@ -33,6 +33,14 @@ class MusicTest {
             assertNull(Share.url(it))
         }
     }
+    @Test fun lastItemWrapsOnlyForRepeatAll() {
+        val song = Track("12345678901", "Song", "Singer")
+        val last = Playing(queue = listOf(song))
+        assertFalse(last.hasNext)
+        assertFalse(last.copy(repeat = androidx.media3.common.Player.REPEAT_MODE_ONE).hasNext)
+        assertTrue(last.copy(repeat = androidx.media3.common.Player.REPEAT_MODE_ALL).hasNext)
+        assertFalse(Playing(repeat = androidx.media3.common.Player.REPEAT_MODE_ALL).hasNext)
+    }
     @Test fun historyOnlyContainsDisplayMetadata() {
         val obj = JSONObject("""{"id":"10000000001","title":"光","artist":"月","url":"https://example.org","cover":"http://example.org"}""")
         val track = Track.from(obj)
