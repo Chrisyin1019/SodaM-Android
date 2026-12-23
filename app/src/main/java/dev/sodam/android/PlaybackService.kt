@@ -3,7 +3,9 @@ package dev.sodam.android
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Process
+import kotlinx.coroutines.*
 import androidx.core.net.toUri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -27,19 +29,51 @@ fun Track.asMediaItem(localUri: Uri? = null): MediaItem {
     val info = MediaMetadata.Builder().setTitle(title).setArtist(artist)
         .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
     if (cover.startsWith("https://")) info.setArtworkUri(cover.toUri())
+    if (station != null || music.isNotBlank()) info.setExtras(Bundle().apply {
+        putString("station", station?.name)
+        putString("credit", music)
+    })
     if (seconds > 0) info.setDurationMs(seconds * 1000)
     return MediaItem.Builder().setMediaId(id).setMediaMetadata(info.build())
-        .setUri(localUri ?: ("sodam://track/" + id).toUri()).build()
+        .setUri(localUri ?: if (douyin) ("sodam://douyin/" + id.removePrefix("dy:")).toUri()
+            else ("sodam://track/" + id).toUri()).build()
 }
 
 fun MediaItem.asTrack() = with(mediaMetadata) {
     Track(mediaId, title.toString(), artist?.toString().orEmpty(), artworkUri?.toString().orEmpty(),
-        (durationMs ?: 0L) / 1000)
+        (durationMs ?: 0L) / 1000, Station.entries.find { it.name == extras?.getString("station") },
+        extras?.getString("credit").orEmpty())
 }
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private lateinit var session: MediaSession
+    private var live: LiveLyrics? = null
+    private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var refill: Job? = null
+    private var round = 0
+    private var skipped = 0
+
+    // The service owns continuation, including when the screen is locked and the activity is gone.
+    private fun continueRadio(player: Player) {
+        val current = player.currentMediaItem ?: return
+        if (current.asTrack().station == null || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        if (player.mediaItemCount - player.currentMediaItemIndex > 4 || refill?.isActive == true) return
+        val first = player.getMediaItemAt(0)
+        val queue = List(player.mediaItemCount) { player.getMediaItemAt(it).asTrack() }
+        refill = jobs.launch {
+            val additions = Radio.batch(++round, queue)
+            if (additions.isEmpty() || player.repeatMode != Player.REPEAT_MODE_OFF || player.mediaItemCount != queue.size ||
+                player.getMediaItemAt(0) !== first || player.currentMediaItem?.asTrack()?.station == null) return@launch
+            val ended = player.playbackState == Player.STATE_ENDED && player.playWhenReady
+            player.addMediaItems(additions.map { it.asMediaItem() })
+            if (ended) {
+                player.seekToDefaultPosition(queue.size)
+                player.prepare()
+            }
+            if (player.currentMediaItemIndex > 36) player.removeMediaItems(0, player.currentMediaItemIndex - 24)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -48,6 +82,9 @@ class PlaybackService : MediaSessionService() {
             val uri = request.uri
             when {
                 uri.scheme == "content" -> request
+                uri.scheme == "sodam" && uri.host == "douyin" && Share.isId(uri.lastPathSegment.orEmpty()) ->
+                    request.withUri(Catalog.resolve("dy:" + uri.lastPathSegment!!).toUri())
+                        .withAdditionalHeaders(Douyin.headers())
                 uri.scheme == "sodam" && uri.host == "track" && Share.isId(uri.lastPathSegment.orEmpty()) ->
                     request.withUri(Catalog.resolve(uri.lastPathSegment!!).toUri())
                 else -> throw IOException("不支援這個音源。")
@@ -63,12 +100,36 @@ class PlaybackService : MediaSessionService() {
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                    refill?.cancel()
+                    round = 0
+                    skipped = 0
+                }
+                continueRadio(player)
+            }
+            override fun onRepeatModeChanged(repeatMode: Int) = continueRadio(player)
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) skipped = 0
+            }
             override fun onPlayerError(error: PlaybackException) {
-                player.currentMediaItem?.mediaId?.let(Catalog::invalidate)
+                val failed = player.currentMediaItem ?: return
+                Catalog.invalidate(failed.mediaId)
+                if (failed.asTrack().station == null || !player.playWhenReady || skipped >= 2 ||
+                    player.repeatMode != Player.REPEAT_MODE_OFF) return
+                jobs.launch {
+                    delay(450)
+                    if (player.currentMediaItem !== failed || player.playerError == null ||
+                        !player.playWhenReady || !player.hasNextMediaItem()) return@launch
+                    skipped++
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                }
             }
         })
-        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java),
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).setAction(MainActivity.SHOW_PLAYER),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (android.os.Build.VERSION.SDK_INT >= 36) live = LiveLyrics(this, player, open)
         session = MediaSession.Builder(this, player).setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
@@ -86,6 +147,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        if (android.os.Build.VERSION.SDK_INT >= 36) live?.release()
+        jobs.cancel()
         session.player.release()
         session.release()
         super.onDestroy()

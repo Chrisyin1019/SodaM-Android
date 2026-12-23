@@ -56,6 +56,16 @@ fn request(op: i32, input: &str) -> Result<Value, &'static str> {
         if !info.play_auth.is_empty() || !info.url.starts_with("https://") {
             return Err("restricted");
         }
+        // An allowed stream can still be a preview or require a membership for downloads.
+        let rights = &primary.label_info;
+        let policy = rights.quality_map.get(&info.quality).and_then(|q| q.download_detail.as_ref());
+        let locked = rights.only_vip_download || rights.only_vip_playable
+            || rights.quality_only_vip_can_download.contains(&info.quality)
+            || policy.map(|q| q.need_vip || q.need_purchase).unwrap_or_else(|| {
+                rights.quality_map.values().any(|v| v.download_detail.as_ref()
+                    .is_some_and(|d| d.need_vip || d.need_purchase))
+            });
+        r["offline"] = json!(!info.is_preview && !locked);
         r["url"] = json!(info.url);
         r["preview"] = json!(info.is_preview);
         r["lyrics"] = json!(lyric::parse_soda_lyric(&data.lyric.content));

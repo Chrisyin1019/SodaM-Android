@@ -52,6 +52,8 @@ fun SodaTheme(content: @Composable () -> Unit) {
 }
 
 enum class Sign(val shape: String, val filled: Boolean = false) {
+    Shuffle("M3 6H5Q8 6 10 10L14 16Q15 18 18 18H21M18 15L21 18L18 21 M3 18H5Q8 18 10 14M14 8Q15 6 18 6H21M18 3L21 6L18 9"),
+    Up("M5 15L12 8L19 15"),
     Search("M16 16L21 21 M18 10.5A7.5 7.5 0 1 1 3 10.5A7.5 7.5 0 1 1 18 10.5"),
     Folder("M2.5 7V5.5Q2.5 4 4 4H9L12 7H20Q21.5 7 21.5 8.5V18Q21.5 20 20 20H4Q2.5 20 2.5 18Z M14 15.3V10.5L16.7 11 M14 15.3A1.8 1.6 0 1 1 10.4 15.3A1.8 1.6 0 1 1 14 15.3"),
     Down("M5 9L12 16L19 9"),
@@ -135,7 +137,7 @@ fun RecordArt(url: String, modifier: Modifier) {
 }
 
 @Composable
-private fun Sleeve(modifier: Modifier) {
+fun Sleeve(modifier: Modifier) {
     Canvas(modifier) {
         if (size.width == 0f) return@Canvas
         scale(size.width / 320, size.height / 320, Offset.Zero) {

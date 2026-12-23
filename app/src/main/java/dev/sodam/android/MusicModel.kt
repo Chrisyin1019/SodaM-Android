@@ -31,6 +31,9 @@ data class Playing(
 }
 
 class MusicModel(private val app: Application) : AndroidViewModel(app) {
+    internal val mp3 = Mp3Export(app, viewModelScope)
+    private var localFile: Pair<String, Uri>? = null
+    fun fileOf(id: String) = localFile?.takeIf { it.first == id }?.second
     private val prefs = app.getSharedPreferences("listening", 0)
     var recent by mutableStateOf(runCatching {
         val array = JSONArray(prefs.getString("recent", "[]"))
@@ -47,7 +50,19 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var results by mutableStateOf<List<Track>>(emptyList())
         private set
-    var expanded by mutableStateOf(false)
+    var expanded by mutableStateOf(true)
+        private set
+    var opening by mutableStateOf(true)
+        private set
+    var openError by mutableStateOf<String?>(null)
+        private set
+    var readClipboard by mutableStateOf(prefs.getBoolean("readClipboard", true))
+        private set
+    var link by mutableStateOf<String?>(null)
+        private set
+    private var foreground = false
+    private var firstConnection = true
+    private var openJob: Job? = null
     var playing by mutableStateOf(Playing())
         private set
     var progress by mutableLongStateOf(0L)
@@ -88,11 +103,98 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
                     control.addListener(listener)
                     connected = true
                     refresh(control)
+                    startWhenReady()
                 } catch (_: Exception) {
                     serviceError = true
                 }
             }
         }, androidx.core.content.ContextCompat.getMainExecutor(app))
+    }
+
+    fun clipboardEnabled(enabled: Boolean) {
+        readClipboard = enabled
+        prefs.edit().putBoolean("readClipboard", enabled).apply()
+    }
+
+    fun seenClipboard(time: Long) = time > 0 && time == prefs.getLong("clipTime", -1)
+
+    fun foreground(shared: String? = null, clipTime: Long? = null, fromPlayer: Boolean = false) {
+        foreground = true
+        val supported = shared?.let(Share::supported)
+        when {
+            fromPlayer && playing.track != null -> showPlayer()
+            supported != null -> {
+                if (clipTime != null) prefs.edit().putLong("clipTime", clipTime).apply()
+                requestStart(supported)
+            }
+            shared != null && clipTime == null -> {
+                browse()
+                edit(shared)
+            }
+            else -> {
+                if (fromPlayer) expanded = true
+                startWhenReady()
+            }
+        }
+    }
+
+    fun background() {
+        foreground = false
+        openJob?.cancel()
+    }
+
+    fun requestStart(url: String? = null) {
+        openJob?.cancel()
+        link = url
+        firstConnection = false
+        opening = true
+        expanded = true
+        openError = null
+        startWhenReady()
+    }
+
+    private fun startWhenReady() {
+        if (!foreground || !connected || !opening || openJob?.isActive == true) return
+        // Reattaching the activity must preserve a playing or deliberately paused session.
+        if (firstConnection && playing.track != null) {
+            showPlayer()
+            return
+        }
+        firstConnection = false
+        val url = link
+        openJob = viewModelScope.launch {
+            try {
+                val tracks = if (url != null) Catalog.find(url) else {
+                    Radio.batch(0, recent.take(8) + listOfNotNull(playing.track))
+                }
+                if (tracks.isEmpty()) throw MusicError("暫時沒有取得歌曲，請再試一次。")
+                if (!foreground || !connected) return@launch
+                playList(tracks, 0)
+                link = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                openError = (e as? MusicError)?.message ?: "連線失敗，請檢查網路後重試。"
+            }
+            opening = false
+        }
+    }
+
+    private fun cancelStart() {
+        openJob?.cancel()
+        opening = false
+        link = null
+        openError = null
+    }
+
+    fun browse() {
+        cancelStart()
+        expanded = false
+    }
+
+    fun showPlayer() {
+        cancelStart()
+        expanded = true
     }
 
     fun tick() {
@@ -104,6 +206,7 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
         val track = player.currentMediaItem?.asTrack()
         val error = if (player.playerError != null && track != null) {
             when {
+                track.douyin -> "無法播放抖音原聲，請重新分享或開啟本機影片。"
                 track.local -> "無法播放此檔案，請選擇含有音軌的音訊或影片。"
                 else -> Catalog.errorFor(track.id) ?: "播放中斷，請檢查網路後再試。"
             }
@@ -119,7 +222,7 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
         if (track?.id != recordedId) recordedId = null
         if (player.isPlaying && track != null && !track.local && recordedId == null) {
             recordedId = track.id
-            recent = listOf(track) + recent.filterNot { it.id == track.id }.take(29)
+            recent = listOf(track.copy(station = null)) + recent.filterNot { it.id == track.id }.take(29)
             prefs.edit().putString("recent", JSONArray(recent.map { it.json() }).toString()).apply()
         }
     }
@@ -147,11 +250,13 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
         query = keyword
         submitted = keyword
         notice = null
-        results = emptyList()
+        // Let an imported sound play even while the remote search is slow or offline.
+        results = if (Share.hasLink(keyword) || Share.isId(keyword)) emptyList()
+            else rankSongs(keyword, recent, emptyList(), emptyList())
         searching = true
         searchJob = viewModelScope.launch {
             try {
-                results = Catalog.find(keyword)
+                results = Catalog.find(keyword, recent.filter { it.douyin })
                 if (results.isEmpty()) notice = "沒有取得歌曲，換個歌名或歌手再試。"
             } catch (e: CancellationException) {
                 throw e
@@ -162,13 +267,25 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun choose(tracks: List<Track>, index: Int) {
+    fun choose(tracks: List<Track>, index: Int, search: Boolean) {
+        cancelStart()
+        if (!search) return playList(tracks, index)
+        val queue = searchQueue(tracks, index, recent)
+        val player = controller ?: return
+        // A previous repeat-one / loop setting must not replay the search on its own.
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        playList(queue, 0)
+    }
+
+    private fun playList(tracks: List<Track>, index: Int) {
         val player = controller ?: return
         if (index !in tracks.indices) return
         if (playing.track?.id == tracks[index].id && playing.queue == tracks) {
             if (!playing.active) toggle()
         } else {
-            player.setMediaItems(tracks.map { it.asMediaItem() }, index, 0L)
+            val position = if (player.currentMediaItem?.mediaId == tracks[index].id &&
+                player.playbackState != Player.STATE_ENDED && player.playerError == null) player.currentPosition else 0L
+            player.setMediaItems(tracks.map { it.asMediaItem() }, index, position)
             player.prepare()
             player.play()
         }
@@ -177,6 +294,7 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
 
     fun openFile(uri: Uri) {
         if (uri.scheme != "content") return
+        cancelStart()
         viewModelScope.launch {
             val name = withContext(Dispatchers.IO) {
                 runCatching {
@@ -186,6 +304,7 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
             }
             val local = Track("local:" + UUID.randomUUID(), name ?: "本機音訊", "本機檔案")
             val player = controller ?: return@launch
+            localFile = local.id to uri
             player.setMediaItem(local.asMediaItem(uri))
             player.prepare()
             player.play()
@@ -231,6 +350,7 @@ class MusicModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        mp3.cancel()
         controller?.removeListener(listener)
         controller = null
         val previous = connection

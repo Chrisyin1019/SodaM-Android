@@ -4,6 +4,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -43,18 +44,19 @@ internal object GuestApi {
         val data = call(2, id)
         return Stream(
             data.getString("url"),
-            Details(parseLyrics(data.optString("lyrics")), data.optBoolean("preview")),
+            Details(parseLyrics(data.optString("lyrics")), data.optBoolean("preview"), data.optBoolean("offline")),
             SystemClock.elapsedRealtime() + 5 * 60_000
         )
     }
 }
 
 object Catalog {
-    private val links = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    internal val links = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .callTimeout(8, TimeUnit.SECONDS).build()
 
-    suspend fun find(text: String): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun find(text: String, clips: List<Track> = emptyList()): List<Track> = withContext(Dispatchers.IO) {
         val query = text.trim()
+        Share.douyin(query)?.let { return@withContext listOf(Douyin.find(it)) }
         val id = Share.trackId(query)
         when {
             id != null -> listOf(GuestApi.detail(id))
@@ -64,13 +66,20 @@ object Catalog {
                     runCatching { android.icu.text.Transliterator.getInstance("Traditional-Simplified").transliterate(query) }
                         .getOrDefault(query)
                 } else query
-                GuestApi.search(keyword)
+                val matches = (rankSongs(query, clips, emptyList(), emptyList()) +
+                    rankSongs(keyword, clips, emptyList(), emptyList())).distinctBy { it.id }
+                val variants: kotlinx.coroutines.Deferred<List<Track>>? = if ("抖音" !in keyword && keyword.length <= 97) async {
+                    runCatching { GuestApi.search("$keyword 抖音") }.getOrDefault(emptyList())
+                } else null
+                val standard = runCatching { GuestApi.search(keyword) }
+                val found = matches + rankSongs(keyword, emptyList(), standard.getOrDefault(emptyList()), variants?.await().orEmpty())
+                if (found.isEmpty()) standard.getOrThrow() else found
             }
         }
     }
 
     private fun expand(text: String): String {
-        var url = Share.url(text) ?: throw MusicError("目前支援汽水音樂的歌曲連結。手機裡的影片可從右上角開啟。")
+        var url = Share.url(text) ?: throw MusicError("請貼上汽水單曲或抖音影片的分享連結。")
         repeat(4) {
             val request = Request.Builder().url(url).build()
             val next = links.newCall(request).execute().use { reply ->
@@ -82,7 +91,7 @@ object Catalog {
         throw MusicError("分享連結已失效，請試試搜尋歌名。")
     }
 
-    // Only public track IDs reach this cache. Never put a resolved media URL in a
+    // Only public IDs reach this cache. Never put a resolved media URL in a
     // notification, persistent history, Android saved state, or the controller timeline.
     private val cache = LruCache<String, Stream>(8)
     private val locks = Array(8) { Any() }
@@ -94,9 +103,13 @@ object Catalog {
     fun resolve(id: String): String = synchronized(locks[id.hashCode() and 7]) {
         cache.get(id)?.takeIf { it.expires > SystemClock.elapsedRealtime() }?.let { return it.url }
         val stream = try {
-            GuestApi.stream(id)
+            if (id.startsWith("dy:")) {
+                val (url, offline) = Douyin.resolve(id.removePrefix("dy:"))
+                Stream(url, Details(emptyList(), false, offline),
+                    SystemClock.elapsedRealtime() + 90_000)
+            } else GuestApi.stream(id)
         } catch (e: Exception) {
-            val msg = (e as? MusicError)?.message ?: "無法取得歌曲，請稍後重試。"
+            val msg = (e as? MusicError)?.message ?: if (id.startsWith("dy:")) Douyin.UNAVAILABLE else "無法取得歌曲，請稍後重試。"
             errors.put(id, msg)
             throw IOException(msg)
         }
@@ -104,6 +117,13 @@ object Catalog {
         cache.put(id, stream)
         detailState.update { old -> ((old - id).entries.toList().takeLast(7).associate { it.toPair() }) + (id to stream.details) }
         stream.url
+    }
+
+    fun offlineUrl(id: String): String {
+        val url = resolve(id)
+        val rights = cache.get(id)?.takeIf { it.url == url }?.details
+        if (rights?.offline != true || rights.preview) throw MusicError("這個音源沒有提供離線下載。")
+        return url
     }
 
     fun errorFor(id: String) = errors.get(id)

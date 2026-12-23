@@ -12,14 +12,14 @@ android {
         applicationId 'dev.sodam.android'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 4
+        versionName '0.3.0'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
 
     packaging {
         // The native build already strips its output with the matching NDK.
-        jniLibs.keepDebugSymbols += ['**/libsodam.so']
+        jniLibs.keepDebugSymbols += ['**/libsodam.so', '**/libmp3lame.so', '**/libsodamp3.so']
     }
     buildFeatures {
         compose true
@@ -57,3 +57,14 @@ def compileSoda = tasks.register('compileSoda', Exec) {
 }
 android.sourceSets.main.jniLibs.srcDir(nativeOutput.get().asFile)
 tasks.named('preBuild').configure { dependsOn compileSoda }
+
+def mp3Output = layout.buildDirectory.dir('generated/mp3')
+def compileMp3 = tasks.register('compileMp3', Exec) {
+    workingDir rootDir
+    commandLine 'bash', 'scripts/mp3.sh'
+    inputs.files(rootProject.file('scripts/mp3.sh'), rootProject.file('native/mp3.c'))
+    outputs.dir(mp3Output)
+}
+android.sourceSets.main.jniLibs.srcDir(mp3Output.get().dir('jni').asFile)
+android.sourceSets.main.assets.srcDir(mp3Output.get().dir('assets').asFile)
+tasks.named('preBuild').configure { dependsOn compileMp3 }
