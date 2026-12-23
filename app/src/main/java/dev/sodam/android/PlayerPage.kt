@@ -99,7 +99,7 @@ private fun NowPlaying(model: MusicModel, modifier: Modifier, saveMp3: (String) 
                             Action(Sign.Back, "返回封面") { lyrics = false }
                             Text("歌詞", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.weight(1f))
-                            LiveSwitch()
+                            LiveSwitch(false, state.active, detail)
                         } else {
                             Action(Sign.Down, "收合播放器", onClick = model::browse)
                             val title = when {
@@ -109,6 +109,7 @@ private fun NowPlaying(model: MusicModel, modifier: Modifier, saveMp3: (String) 
                             }
                             Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onSurface,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (track.hasLyrics && this@BoxWithConstraints.maxWidth >= 360.dp) LiveSwitch(true, state.active, detail)
                             val percent = model.mp3.percent
                             TextButton(onClick = {
                                 if (percent != null) model.mp3.cancel()

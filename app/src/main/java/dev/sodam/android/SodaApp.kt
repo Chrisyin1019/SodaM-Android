@@ -108,8 +108,10 @@ fun SodaApp(model: MusicModel) {
                 }
             }
         }
-        if (info) AlertDialog(onDismissRequest = { info = false },
-            title = { Text("SodaM  0.3.0") },
+        var legal by remember { mutableStateOf(false) }
+        if (legal) LicenseReader { legal = false }
+        else if (info) AlertDialog(onDismissRequest = { info = false },
+            title = { Text("SodaM  ${BuildConfig.VERSION_NAME}") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,11 +122,44 @@ fun SodaApp(model: MusicModel) {
                     Spacer(Modifier.height(12.dp))
                     Text("首頁使用汽水訪客推薦，無法取得時改用公開歌單。最近播放只存在本機。搜尋詞會經過 SodaM 社群的 HTTPS 簽名服務。")
                     Spacer(Modifier.height(12.dp))
-                    Text("非官方客戶端，使用 libresoda 和 Media3。MP3 編碼使用 LAME 3.100（LGPL，www.mp3dev.org）。")
+                    Text("非官方客戶端，採 AGPL-3.0-or-later，不提供擔保。使用 libresoda、Media3 和 LAME 3.100（LGPL）。")
                 }
             },
+            dismissButton = { TextButton({ legal = true }) { Text("開源授權") } },
             confirmButton = { TextButton({ info = false }) { Text("關閉") } })
     }
+}
+
+@Composable
+private fun LicenseReader(close: () -> Unit) {
+    val assets = LocalContext.current.assets
+    val files = remember {
+        mapOf("專案與第三方聲明" to "sodam/NOTICE.md", "AGPL 3.0" to "sodam/LICENSE",
+            "libresoda" to "sodam/licenses/libresoda-NOTICE.md",
+            "LAME" to "lame/LICENSE", "LGPL 2.0" to "lame/COPYING",
+            "Apache 2.0" to "sodam/licenses/Apache-2.0.txt", "Gradle" to "sodam/licenses/Gradle-NOTICE.txt")
+    }
+    var selected by remember { mutableStateOf<String?>(null) }
+    val title = selected
+    val back = { if (title == null) close() else selected = null }
+    AlertDialog(onDismissRequest = back, title = { Text(title ?: "開源授權") },
+        text = {
+            if (title == null) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    files.keys.forEach { TextButton(onClick = { selected = it }) { Text(it) } }
+                }
+            } else {
+                val paragraphs by produceState(emptyList<String>(), title) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        assets.open(files.getValue(title)).bufferedReader().use { it.readText() }.split("\n\n")
+                    }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(paragraphs.size) { Text(paragraphs[it], style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = back) { Text("返回") } })
 }
 
 @Composable

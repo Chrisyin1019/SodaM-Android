@@ -10,7 +10,7 @@ publish = false
 crate-type = ["staticlib"]
 
 [dependencies]
-libresoda = { path = "../.work/libresoda", default-features = false }
+libresoda = { path = "../.work/libresoda-guest", default-features = false }
 serde_json = "1"
 
 [profile.release]

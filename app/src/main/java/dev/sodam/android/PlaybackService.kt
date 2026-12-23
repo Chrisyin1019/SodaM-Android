@@ -129,7 +129,7 @@ class PlaybackService : MediaSessionService() {
         })
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).setAction(MainActivity.SHOW_PLAYER),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        if (android.os.Build.VERSION.SDK_INT >= 36) live = LiveLyrics(this, player, open)
+        if (android.os.Build.VERSION.SDK_INT >= 36) live = LiveLyrics(this, player, open, jobs)
         session = MediaSession.Builder(this, player).setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {

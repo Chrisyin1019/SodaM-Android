@@ -22,11 +22,19 @@ download "$work/libresoda.tar.gz" "https://codeload.github.com/sodahub-org/libre
     35a2019ba0cbf11d32e5e06a84a008fa59e2b83373db4431a3a5f1001c26383f
 download "$work/config.rs" "https://raw.githubusercontent.com/sodahub-org/sodam/$client/crates/sodam-core/src/config.rs" \
     a979dfa4ab4644e6291584ed4aa894b8aa8db925cbba4fd69afeb040f61e7f19
-if [[ ! -f "$work/libresoda/.$lib" ]]; then
-    mkdir -p "$work/libresoda"
-    tar -xzf "$work/libresoda.tar.gz" -C "$work/libresoda" --strip-components=1 \
-        "libresoda-$lib"/{src,tools/qishui-signer/security,Cargo.toml,LICENSE,README.md,NOTICE.md}
-    touch "$work/libresoda/.$lib"
+# Guest playback never uses upstream's browser login. Exclude all five files
+# outside the upstream AGPL grant even before the native linker runs.
+guest="$work/libresoda-guest"
+mkdir -p "$guest"
+tar -xzf "$work/libresoda.tar.gz" -C "$guest" --strip-components=1 \
+    "libresoda-$lib"/{src,Cargo.toml,LICENSE,README.md,NOTICE.md}
+login="$guest/src/soda/http_login.rs"
+test "$(grep -c 'include_str!.*tools/qishui-signer/security/' "$login")" -eq 5
+sed -i -e '1i// SodaM Android, 2026-12-23: omit proprietary web login resources in guest builds.' \
+    -e 's|include_str!("../../tools/qishui-signer/security/[^"]*")|""|g' "$login"
+if grep -q 'include_str!' "$login"; then
+    echo "Review new upstream login resources before building" >&2
+    exit 1
 fi
 # Use upstream's public client defaults only for guest searches.
 grep -E '^pub const DEFAULT_SIGNER_(URL|TOKEN):' "$work/config.rs" > "$work/guest.rs"
@@ -40,6 +48,11 @@ ndk=${ANDROID_NDK_HOME:-$sdk/ndk/28.0.13004108}
 tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3}
 export CARGO_TARGET_DIR="$PWD/native/target"
+# Rust panic locations can expose local absolute paths even after stripping.
+if [[ -z ${CARGO_ENCODED_RUSTFLAGS-} && -n ${RUSTFLAGS-} ]]; then
+    export CARGO_ENCODED_RUSTFLAGS="${RUSTFLAGS// /$'\x1f'}"
+fi
+export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"$'\x1f'"--remap-path-prefix=$PWD=/sodam"
 build_abi() {
     local abi=$1 target=$2 key compiler extra=()
     key=${target//-/_}

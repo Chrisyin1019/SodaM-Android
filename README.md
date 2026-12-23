@@ -1,6 +1,6 @@
 # SodaM Android
 
-繁體中文 Android 原生播放器。0.3.0 使用免登入的汽水音樂推薦流，也能播放抖音公開分享影片的原聲。此專案有獨立的 Git 歷史，不匯入桌面帳號。
+繁體中文 Android 原生播放器。0.3.1 使用免登入的汽水音樂推薦流，也能播放抖音公開分享影片的原聲。此專案有獨立的 Git 歷史，不匯入桌面帳號。
 
 ## 開啟與切歌
 
@@ -9,7 +9,12 @@
 - 從搜尋頁底部的迷你播放器上拉，或直接點歌名展開播放器。拖動頂部把手下拉收回。進度、佇列與搜尋捲動位置都會保留。左下可切換循序、列表循環和單曲循環。只有循序播放的推薦佇列會自動補歌。
 - 點封面或歌詞按鈕看同步歌詞。歌詞頁可上下捲動，點一句跳到該時間。手動捲動後可按「回到目前歌詞」，或等四秒自動跟隨。
 - 關閉螢幕或切換 App 仍能播放。Android 媒體卡提供封面、歌名、進度和媒體控制。點媒體卡可回播放器。
-- 支援 [Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update) 的 Android 16 以上裝置可在歌詞頁點「即時歌詞」，同意通知後，播放有同步歌詞的汽水歌曲才會另外顯示。狀態列可顯示短句，展開通知可看完整單句。暫停時會收起，在歌詞頁或通知可關閉。實際顯示由系統與廠商設定決定。
+
+## Android 16 即時歌詞
+
+1. 播放汽水歌曲，點封面頁頂端的聲波圖示，或點封面進入歌詞頁，選「即時歌詞」。寬度低於 360 dp 時使用歌詞頁入口。
+2. 點「開啟即時歌詞」並允許通知。若通知類別或即時更新被關閉，可點「前往設定」，返回後自動套用。面板依系統實際回報顯示是否升級為 [Live Update](https://developer.android.com/develop/ui/views/notifications/live-update)。
+3. 切到桌面看短句，點狀態列展開歌手、歌名、目前及下一句。前奏期間顯示歌名短句。暫停或沒有同步歌詞時收起，下一首有同步歌詞時自動恢復。可在面板或通知中關閉。實際呈現由 Android 與手機廠商決定，原有媒體控制獨立運作。
 
 ## 搜尋與播放順序
 
@@ -62,10 +67,12 @@ rustup target add aarch64-linux-android x86_64-linux-android
 | MusicModel.kt、MainActivity.kt | 前景啟動、剪貼簿與分享、控制器、佇列、搜尋、播放歷史 |
 | Radio.kt、Douyin.kt | 汽水推薦與備援、抖音公開分享原聲播放 |
 | Mp3Export.kt、Mp3Encoder.kt、native/mp3.c | 選擇儲存位置、權限檢查、音軌解碼、MP3 編碼與取消 |
-| LiveLyrics.kt | 由使用者開啟的 Android 16 即時歌詞 |
+| LiveLyrics.kt、LiveControls.kt | 由使用者開啟的 Android 16 即時歌詞 |
 | Design.kt、SodaApp.kt、PlayerPage.kt、HomeArt.kt | Compose 主題、封面色彩、上滑切歌與播放器 |
 
 ## 授權
+
+請見 [GitHub 公開發行評估](GITHUB-RELEASE.md) 和 [第三方聲明](NOTICE.md)。在 App 內可從「關於 SodaM」進入「開源授權」離線閱讀。
 
 本專案採用 [AGPL-3.0-or-later](LICENSE)。音樂功能使用 [libresoda](https://github.com/sodahub-org/libresoda/tree/b60422e7f49b28ba9d9851e73aa92d79661d9c72)，該庫源自 [music-lib](https://github.com/guohuiyuan/music-lib)。預設搜尋服務設定來自 [SodaM](https://github.com/sodahub-org/sodam/tree/3c3d2e032d7eb82b67e6e809557b8355fad88546)。本專案與汽水音樂、抖音及上述開源專案的維護團隊無隸屬關係。
 

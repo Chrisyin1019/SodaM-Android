@@ -40,6 +40,11 @@ class MainActivity : ComponentActivity() {
         checkOnFocus = true
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (android.os.Build.VERSION.SDK_INT >= 36) refreshLiveLyrics.tryEmit(Unit)
+    }
+
     override fun onStop() {
         model.background()
         super.onStop()

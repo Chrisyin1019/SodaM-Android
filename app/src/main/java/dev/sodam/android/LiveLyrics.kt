@@ -10,70 +10,40 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import androidx.media3.common.Player
 import androidx.core.content.edit
+import androidx.media3.common.Player
+import java.text.BreakIterator
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 
-private const val ENABLED = "liveLyrics"
-private const val CHANNEL = "sodam.lyrics"
-private const val NOTIFICATION = 604
-private fun Context.settings() = getSharedPreferences("listening", Context.MODE_PRIVATE)
+internal const val ENABLED = "liveLyrics"
+internal const val CHANNEL = "sodam.lyrics"
+internal const val NOTIFICATION = 604
+internal fun Context.settings() = getSharedPreferences("listening", Context.MODE_PRIVATE)
+internal val refreshLiveLyrics = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
 internal fun shortLine(text: String): String {
-    val count = text.codePointCount(0, text.length)
-    return text.substring(0, text.offsetByCodePoints(0, minOf(count, 5)))
+    val value = text.trim()
+    val chars = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(value) }
+    val end = chars.next(5)
+    return if (end == BreakIterator.DONE) value else value.substring(0, end).trimEnd()
 }
 
-@Composable
-fun LiveSwitch() {
-    if (Build.VERSION.SDK_INT < 36) return
-    val context = LocalContext.current
-    val prefs = remember(context) { context.settings() }
-    var enabled by remember { mutableStateOf(prefs.getBoolean(ENABLED, false)) }
-    DisposableEffect(prefs) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == ENABLED) enabled = prefs.getBoolean(ENABLED, false)
-        }
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-
-    fun enable() {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.canPostPromotedNotifications() && manager.areNotificationsEnabled()) {
-            prefs.edit { putBoolean(ENABLED, true) }
-            Toast.makeText(context, "播放時顯示即時歌詞，狀態列樣式由系統決定。", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "請在系統允許即時更新，回來再開啟即時歌詞。", Toast.LENGTH_LONG).show()
-            val settings = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-            runCatching { context.startActivity(settings) }
-        }
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) enable()
-        else Toast.makeText(context, "未允許通知，保留原本的媒體控制。", Toast.LENGTH_SHORT).show()
-    }
-    TextButton(onClick = {
-        when {
-            enabled -> prefs.edit { putBoolean(ENABLED, false) }
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED -> enable()
-            else -> permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }) { Text(if (enabled) "關閉即時歌詞" else "即時歌詞", maxLines = 1) }
+internal data class LiveFrame(val current: String, val next: String?, val intro: Boolean) {
+    val expanded get() = if (next == null) current else "$current\n下一句　$next"
 }
+
+internal fun List<Line>.liveFrame(index: Int): LiveFrame =
+    LiveFrame(getOrNull(index)?.text ?: "前奏", getOrNull(index + 1)?.text, index < 0)
+
+internal fun nextRefresh(remainingMs: Long, speed: Float) =
+    (remainingMs / speed.coerceAtLeast(0.1f)).toLong().plus(15).coerceIn(220L, 30_000L)
 
 class StopLyrics : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -85,18 +55,26 @@ class StopLyrics : BroadcastReceiver() {
 // MediaStyle remains owned by Media3. The user can separately follow time-sensitive lyric lines.
 @RequiresApi(36)
 internal class LiveLyrics(private val context: Context, private val player: Player,
-                          private val open: PendingIntent) : Player.Listener, SharedPreferences.OnSharedPreferenceChangeListener {
+                          private val open: PendingIntent, scope: CoroutineScope) : Player.Listener, SharedPreferences.OnSharedPreferenceChangeListener {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val prefs = context.settings()
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = Runnable { update() }
     private val stop = PendingIntent.getBroadcast(context, 0, Intent(context, StopLyrics::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    private var last: Pair<String, String>? = null
+    private var last: Pair<String, LiveFrame>? = null
 
     init {
         prefs.registerOnSharedPreferenceChangeListener(this)
         player.addListener(this)
+        scope.launch {
+            refreshLiveLyrics.collect {
+                // Repost if returning from Settings after a channel change.
+                if (last != null && manager.activeNotifications.none { it.id == NOTIFICATION }) last = null
+                update()
+            }
+        }
+        scope.launch { Catalog.details.collect { update() } }
     }
 
     override fun onEvents(player: Player, events: Player.Events) = update()
@@ -114,7 +92,7 @@ internal class LiveLyrics(private val context: Context, private val player: Play
         handler.removeCallbacks(refresh)
         val item = player.currentMediaItem
         if (!prefs.getBoolean(ENABLED, false) || !player.isPlaying || item == null ||
-            !Share.isId(item.mediaId) || !manager.canPostPromotedNotifications() ||
+            !Share.isId(item.mediaId) || manager.liveAccess() != LiveAccess.READY ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             hide()
             return
@@ -126,19 +104,20 @@ internal class LiveLyrics(private val context: Context, private val player: Play
         }
         val position = player.currentPosition
         val index = lines.activeLine(position)
-        val title = item.mediaMetadata.title.toString()
-        val line = lines.getOrNull(index)?.text ?: "前奏"
-        val key = item.mediaId to line
+        val frame = lines.liveFrame(index)
+        val key = item.mediaId to frame
         if (key != last) {
             if (last == null) {
                 manager.createNotificationChannel(NotificationChannel(CHANNEL, "即時歌詞",
                     NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
             }
+            val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "SodaM" }
             val notification = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_note)
-                .setContentTitle(title).setContentText(line)
-                .setStyle(Notification.BigTextStyle().bigText(line))
-                .setShortCriticalText(shortLine(if (index < 0) title else line))
+                .setContentTitle(title).setSubText(item.mediaMetadata.artist)
+                .setContentText(frame.current)
+                .setStyle(Notification.BigTextStyle().bigText(frame.expanded))
+                .setShortCriticalText(shortLine(if (frame.intro) title else frame.current))
                 .setOnlyAlertOnce(true).setOngoing(true).setShowWhen(false)
                 .setContentIntent(open).setDeleteIntent(stop)
                 .addAction(Notification.Action.Builder(null, "關閉即時歌詞", stop).build())
@@ -157,7 +136,7 @@ internal class LiveLyrics(private val context: Context, private val player: Play
             }
         }
         lines.getOrNull(index + 1)?.let { next ->
-            handler.postDelayed(refresh, (next.ms - position + 20).coerceIn(300L, 8000L))
+            handler.postDelayed(refresh, nextRefresh(next.ms - position, player.playbackParameters.speed))
         }
     }
 

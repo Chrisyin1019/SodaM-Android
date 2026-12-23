@@ -14,3 +14,17 @@ local.properties
 /native/target/
 
 /artifacts/
+
+# Local credentials, build exports and captures
+.env
+.env.*
+*.p12
+*.pfx
+*.pem
+*.key
+*.aab
+*.apks
+*.idsig
+keystore.properties
+signing.properties
+google-services.json
