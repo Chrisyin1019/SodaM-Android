@@ -1,16 +1,23 @@
-# SodaM Android 0.3.1 公開發行評估
+# SodaM Android 0.3.1 發行與重建
 
-2026-12-23，範圍涵蓋 Android 儲存庫、建置腳本與兩個 ABI 的 debug APK。這是工程風險盤點，未取得平台的書面許可或法律意見。
+## 下載與核對
 
-## 建議
+- GitHub Release 提供 `SodaM-Android-0.3.1.apk`、`SodaM-Android-0.3.1-source.zip` 和 `SHA256SUMS`。在同一個資料夾執行 `sha256sum -c SHA256SUMS` 可檢查下載結果。
+- 此版為關閉除錯的 release 建置，沿用開發期測試憑證。自行建置會使用自己的簽章，Android 通常無法直接覆蓋不同簽章的同套件 App。請先保留需要的本機資料。
+- 原始碼包包含該版本專案、建置腳本，以及 `third-party/` 下的 LAME、訪客版 libresoda、Android 執行期依賴原始碼與 Cargo 來源。GitHub 自動生成的 Source code 僅包含版控檔案。
 
-| 發行方式 | 判斷 | 發行前要做的事 |
-|---|---|---|
-| 私人 GitHub 備份 | 可先準備 | 只推已審查的 Git 檔案，限制協作者，關閉自動上傳 APK 或建置快取。私人儲存庫仍須尊重第三方權利。 |
-| 公開 Android 原始碼 | 有條件可行 | 保留 AGPL、上游聲明、修改日期與重建方式。優先公開播放器、本機檔案、Media3、歌詞顯示及自製測試資料。未釐清權利的線上介接先從公開版的原始碼和歷史隔離。 |
-| 直接公開現有 APK 或完整線上版 | 建議暫緩 | 先確認平台、音源與預設搜尋服務的授權，完成下列二進位發行清單。現有 APK 使用測試簽章。 |
+## 自行建置
 
-僅把線上功能藏在 UI、加入「僅供學習」或把 GitHub 設定為非商用，都無法解決平台使用權。若要拆出公開版，建議另建乾淨的來源樹與 Git 歷史，保留原專案及必要的著作權聲明。不要以新授權覆蓋上游條款。
+先依 [README](README.md#建置) 準備工具鏈。解壓縮後進入專案目錄執行下列指令，首次建置需要網路以取得工具、依賴和上游公開設定。腳本會比對固定來源的摘要。
+
+```sh
+./gradlew -I scripts/test-signing.gradle :app:assembleRelease
+./gradlew :app:testDebugUnitTest :app:lintRelease
+./scripts/native.sh test
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+`scripts/test-signing.gradle` 僅在明確指定時使用本機 Android 測試簽章。勿將私鑰、憑證密碼、Cookie 或個人令牌提交至儲存庫。若要替換 LAME，可用自己的版本修改 scripts/mp3.sh 的來源、雜湊與編譯參數，使用新的建置目錄重新編譯並簽章。修改後請保留各元件授權及必要的修改說明。
 
 ## 程式碼與授權
 
@@ -23,12 +30,10 @@
 
 [汽水音樂協議](https://luna-web.douyin.com/terms/index.html) 第 2.4、5.1、5.3 條對個人使用、未授權垂直搜尋、自動化接入及第三方使用內容設有限制。[抖音協議](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448) 亦限制未獲許可的資料和內容利用。訪客可播放、可取得分享頁或伺服器回傳允許下載，均不足以證明可向公眾提供第三方搜尋、串流、歌詞封面重現或 MP3 匯出。需逐項確認，尤其是線上 MP3。公開示範請使用自有或已授權素材，避免混淆官方關係，另核對專案名稱和圖示權利。
 
-[上游 SodaM](https://github.com/sodahub-org/sodam) 提供公開預設搜尋設定。Android 的編譯腳本固定來源與摘要，值未寫入 Git，但 APK 內可讀取預設端點和共用令牌。搜尋詞會傳給該服務。公開前應確認第三方客戶端使用範圍、限額與個資告知，或移除預設服務並由使用者選用有權使用的服務。不要把私人金鑰編進客戶端。
+[上游 SodaM](https://github.com/sodahub-org/sodam) 提供公開預設搜尋設定。Android 的編譯腳本固定來源與摘要，值未寫入 Git，但 APK 內可讀取預設端點和共用令牌。搜尋詞會傳給該服務。此服務由上游管理，使用範圍、可用性與限額依服務提供者規定。不要把私人金鑰編進客戶端。
 
-## 發布 APK 前
+## 第三方程式庫
 
-1. 以實際發行標籤在乾淨環境重建。保存該版專案、修改、建置及安裝腳本、相依版本和對應來源。在同一個下載頁免費提供完整對應原始碼，若分開託管，提供明確連結並維持可取得性。僅附 GitHub 自動產生的原始碼 ZIP 會漏掉建置時下載的依賴。
-2. LAME 3.100 原始碼的 COPYING 為 [GNU Library GPL v2](https://spdx.org/licenses/LGPL-2.0-or-later.html)，lame.c 許可 v2 或更新版本。保留 libmp3lame.so、聲明與授權，隨附 [LAME 原始碼](https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz)、scripts/mp3.sh、JNI 及可重建應用的材料，讓使用者可修改、重連結、使用自己的簽章安裝及為修改除錯。動態連結本身不能取代這些檢查。
-3. 以實際 release 依賴樹核對 Gradle、Rust 與 NDK 的全部轉授權及署名。這次 Cargo.lock 與本機快取初查，包括 option-ext 的 [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/)、webpki-roots 的 [CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/)、ring 的 Apache 與 ISC，以及 Unicode、MIT、BSD 等。確認實際打包項目、提供相應條文及必要的來源。App 授權頁目前涵蓋主要元件。
-4. 另用[正式簽章](https://developer.android.com/studio/publish/app-signing)建置非 debuggable APK，私鑰與密碼保留於儲存庫外。換簽通常無法直接覆蓋這次測試版，發行前規劃資料遷移。重測簽章、兩個架構、16 KB 對齊、離線授權頁、通知權限及升級。
-5. 核對 git ls-files、所有將推送的分支及標籤、提交者、Git 歷史、CI 日誌與 APK。這次掃描原有三次提交和變更檔，未命中私人金鑰、常見憑證、使用者家目錄、上游預設值或測試 APK。規則掃描有盲點，不能保證沒有秘密。未設定遠端，未上傳任何檔案。
+- [LAME 3.100](https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz) 的 COPYING 為 [GNU Library GPL v2](https://spdx.org/licenses/LGPL-2.0-or-later.html)，lame.c 許可 v2 或更新版本。APK 提供獨立的 libmp3lame.so 和聲明。原始碼包內有 LAME 原始碼、scripts/mp3.sh 和 JNI，可自行修改、重連結及除錯。
+- Android 依賴明細見原始碼包內 third-party/android.tsv。空白的 Guava listenablefuture 相容套件只有中繼資料，實作由 Guava 提供。
+- Rust 套件版本與摘要見 native/Cargo.lock。來源包包含 Android 建置使用的 crates，包括 option-ext 的 [MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/)、webpki-roots 的 [CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/)、ring 的 Apache 與 ISC，以及 Unicode、MIT、BSD 等。各套件授權見原始碼內文。

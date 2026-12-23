@@ -1,0 +1,9 @@
+// GitHub test builds use the original local test certificate for updates.
+// Invoke explicitly with -I. No credentials are distributed.
+gradle.beforeProject { p ->
+    p.pluginManager.withPlugin('com.android.application') {
+        p.androidComponents.finalizeDsl { dsl ->
+            dsl.buildTypes.getByName('release').signingConfig = dsl.signingConfigs.getByName('debug')
+        }
+    }
+}

@@ -1,6 +1,12 @@
 # SodaM Android
 
-繁體中文 Android 原生播放器。0.3.1 使用免登入的汽水音樂推薦流，也能播放抖音公開分享影片的原聲。此專案有獨立的 Git 歷史，不匯入桌面帳號。
+基於 [SodaM](https://github.com/sodahub-org/sodam) 的非官方 Android 重構版。使用 Kotlin、Jetpack Compose 和 Media3，直接整合 [libresoda](https://github.com/sodahub-org/libresoda) 音樂核心，沿用 SodaM 的訪客搜尋設定。介面採繁體中文，支援搜尋、推薦、同步歌詞、背景播放和本機音訊。
+
+[下載 Android APK](https://github.com/Chrisyin1019/SodaM-Android/releases/latest) · [建置與授權](GITHUB-RELEASE.md) · [驗收紀錄](VALIDATION.md)
+
+**安裝需求**　Android 8.0 以上，支援 arm64-v8a 和 x86_64。即時歌詞需 Android 16 以上及系統支援。0.3.1 使用測試簽章，請核對 Release 隨附的 SHA256SUMS。
+
+本專案與汽水音樂、抖音、SodaM 或 libresoda 維護團隊均無隸屬關係。請遵守[汽水音樂](https://luna-web.douyin.com/terms/index.html)與[抖音](https://www.douyin.com/draft/douyin_agreement/douyin_agreement_user.html?id=6773906068725565448)服務條款，只播放及儲存有權使用的內容。開源授權涵蓋程式碼，歌曲、歌詞、封面與平台服務另有權利歸屬。
 
 ## 開啟與切歌
 
@@ -72,7 +78,7 @@ rustup target add aarch64-linux-android x86_64-linux-android
 
 ## 授權
 
-請見 [GitHub 公開發行評估](GITHUB-RELEASE.md) 和 [第三方聲明](NOTICE.md)。在 App 內可從「關於 SodaM」進入「開源授權」離線閱讀。
+請見 [GitHub 發行與重建說明](GITHUB-RELEASE.md) 和 [第三方聲明](NOTICE.md)。在 App 內可從「關於 SodaM」進入「開源授權」離線閱讀。
 
 本專案採用 [AGPL-3.0-or-later](LICENSE)。音樂功能使用 [libresoda](https://github.com/sodahub-org/libresoda/tree/b60422e7f49b28ba9d9851e73aa92d79661d9c72)，該庫源自 [music-lib](https://github.com/guohuiyuan/music-lib)。預設搜尋服務設定來自 [SodaM](https://github.com/sodahub-org/sodam/tree/3c3d2e032d7eb82b67e6e809557b8355fad88546)。本專案與汽水音樂、抖音及上述開源專案的維護團隊無隸屬關係。
 
