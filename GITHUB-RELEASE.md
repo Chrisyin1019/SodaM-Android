@@ -8,7 +8,7 @@
 
 ## 自行建置
 
-先依 [README](README.md#建置) 準備工具鏈。解壓縮後進入專案目錄執行下列指令，首次建置需要網路以取得工具、依賴和上游公開設定。腳本會比對固定來源的摘要。
+先依 [建置指南](docs/build.md) 準備工具鏈。解壓縮後進入專案目錄執行下列指令，首次建置需要網路以取得工具、依賴和上游公開設定。腳本會比對固定來源的摘要。
 
 ```sh
 ./gradlew -I scripts/test-signing.gradle :app:assembleRelease
